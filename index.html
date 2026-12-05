@@ -33,6 +33,7 @@
   .edge { fill: none; stroke: #7a8694; stroke-width: 2; }
   .edge.hl { stroke: var(--sel); stroke-width: 3.5; }
   .wlabel { font-size: 12.5px; font-weight: 700; fill: #3b4752; paint-order: stroke; stroke: #fff; stroke-width: 4px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .note { margin: 0 0 .55rem; padding: .5rem .7rem; border-left: 4px solid var(--accent); background: #f3f7ff; border-radius: 6px; font-size: .95rem; }
   .badges { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .55rem; }
   .badge { font-size: .8rem; padding: .14rem .55rem; border-radius: 999px; border: 1px solid var(--line); background: #f8fafc; color: var(--muted); }
   .badge.on { background: #e9f3ec; border-color: #bcd9c4; color: var(--ok); font-weight: 600; }
@@ -48,6 +49,13 @@
   details.help table { border-collapse: collapse; margin: .5rem 0; }
   #copied { color: var(--ok); font-size: .85rem; visibility: hidden; }
   footer { color: var(--muted); font-size: .82rem; margin: 1rem 0 .4rem; }
+  /* embed=1: just the drawing + badges, sized for an iframe */
+  body.embed .wrap { max-width: none; padding: .35rem .5rem; }
+  body.embed header, body.embed #builderCard, body.embed #exCard, body.embed footer, body.embed .hint { display: none; }
+  body.embed .card { margin-top: 0; }
+  body.embed svg#graph { height: 360px; }
+  #fullLink { font-size: .88rem; color: var(--accent); text-decoration: none; white-space: nowrap; }
+  #fullLink:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -58,6 +66,7 @@
   </header>
 
   <section class="card">
+    <div class="note" id="noteBox" hidden></div>
     <div class="bar">
       <span class="badges" id="badges"></span>
       <span class="grow"></span>
@@ -69,12 +78,13 @@
         </select>
       </label>
       <button id="relayoutBtn" title="Nudge the layout into a different arrangement">↻ Re-layout</button>
+      <a id="fullLink" hidden target="_blank" rel="noopener">Open full size ↗</a>
     </div>
     <svg id="graph" viewBox="0 0 600 520" role="img" aria-label="Graph"></svg>
     <p class="hint">Drag vertices to tidy the picture. The URL always redraws the same graph.</p>
   </section>
 
-  <section class="card">
+  <section class="card" id="builderCard">
     <div class="bar">
       <label>Vertices (N) <input type="number" id="nIn" min="1" max="40" style="width:4.2rem"></label>
       <label><input type="checkbox" id="dirIn"> Directed</label>
@@ -87,7 +97,7 @@
     <p class="err" id="errLine" hidden></p>
   </section>
 
-  <section class="card examples">
+  <section class="card examples" id="exCard">
     <strong>Examples</strong>
     <ul id="exList"></ul>
     <details class="help">
@@ -102,6 +112,8 @@
         <tr><td><code>layout=force</code></td><td><code>force</code> (default), <code>circle</code>, or <code>layer</code> (left-to-right by longest path; needs a DAG).</td></tr>
         <tr><td><code>seed=3</code></td><td>Any text; varies the force layout.</td></tr>
         <tr><td><code>title=My%20graph</code></td><td>Caption shown under the page title.</td></tr>
+        <tr><td><code>comment=...</code></td><td>A note shown in a callout above the drawing &mdash; document what the link illustrates. It belongs to the posted link: <em>Re-layout</em> keeps it, <em>Draw</em> (a new graph) clears it.</td></tr>
+        <tr><td><code>embed=1</code></td><td>Compact view for iframes: just the comment, badges and drawing, with an &ldquo;Open full size&rdquo; link.</td></tr>
         <tr><td><code>labels=S,A,B,T</code></td><td>Vertex labels in order (default 0, 1, 2, …; <code>labels=alpha</code> gives A, B, C, …).</td></tr>
       </table>
       <p class="hint">The badges above the drawing are computed from the graph itself: connectivity, cycles, tree/forest/DAG, bipartiteness, strong connectivity.</p>
@@ -176,7 +188,7 @@ function buildGraph(q) {
     hle[directed ? m[1] + '>' + m[3] : Math.min(+m[1], +m[3]) + '-' + Math.max(+m[1], +m[3])] = true;
   });
   return { n: n, edges: list, directed: directed, weighted: p.anyW, bad: p.bad,
-           labels: labels, hl: hl, hle: hle, title: q.title || '',
+           labels: labels, hl: hl, hle: hle, title: q.title || '', comment: q.comment || '',
            layout: /^(circle|layer|force)$/.test(q.layout || '') ? q.layout : 'force',
            seed: q.seed || '' };
 }
@@ -397,6 +409,8 @@ function makeQuery(G) {
   if (G.layout !== 'force') sp.set('layout', G.layout);
   if (G.seed) sp.set('seed', G.seed);
   if (G.title) sp.set('title', G.title);
+  if (G.comment) sp.set('comment', G.comment);
+  if (EMBED) sp.set('embed', '1');
   if (Object.keys(G.hl).length) sp.set('hl', Object.keys(G.hl).join(','));
   if (Object.keys(G.hle).length) sp.set('hle', Object.keys(G.hle).join(','));
   return sp.toString();
@@ -416,11 +430,17 @@ function draw(q, push) {
   G.pos = P;
   render(G);
   renderInfo(G, analyze(G));
+  var nb = document.getElementById('noteBox');
+  nb.hidden = !G.comment; nb.textContent = G.comment;
   var err = document.getElementById('errLine');
   var msgs = [];
   if (G.bad.length) msgs.push('Skipped ' + G.bad.length + ' unreadable edge token' + (G.bad.length > 1 ? 's' : '') + ': ' + G.bad.slice(0, 6).join(' · '));
   if (note) msgs.push(note);
   err.hidden = !msgs.length; err.textContent = msgs.join('  —  ');
+  if (EMBED) {
+    var fl = document.getElementById('fullLink'), u = new URL(location.href);
+    u.searchParams.delete('embed'); fl.href = u.toString(); fl.hidden = false;
+  }
   // sync the builder controls
   document.getElementById('eIn').value = edgeText(G);
   document.getElementById('nIn').value = G.n;
@@ -431,6 +451,7 @@ function draw(q, push) {
 
 function fromControls() {
   var q = readQuery();                       // keep hl / hle / title / labels from the URL
+  delete q.comment;                          // a comment documents the posted link; redrawing retires it
   q.e = document.getElementById('eIn').value;
   q.n = document.getElementById('nIn').value;
   q.d = document.getElementById('dirIn').checked ? '1' : '';
@@ -495,6 +516,8 @@ document.getElementById('exList').innerHTML = EXAMPLES.map(function (x) {
 
 /* boot */
 var q0 = readQuery();
+var EMBED = /^(1|true|yes)$/i.test(q0.embed || '');
+if (EMBED) document.body.classList.add('embed');
 if (!q0.e) q0 = { e: '0-1,1-2,2-0,2-3,3-4', n: '6' };   // friendly default
 draw(q0, false);
 </script>

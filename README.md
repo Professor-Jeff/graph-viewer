@@ -26,6 +26,8 @@ styled to match them.
 | `layout=` | `force` (default), `circle`, or `layer` (left-to-right by longest path; DAGs only, falls back to force). |
 | `seed=3` | Varies the force layout; same URL always draws the same picture. |
 | `title=...` | Caption shown under the page title (and in the tab title). |
+| `comment=...` | A note shown in a callout above the drawing — documents what the link illustrates. It belongs to the posted link: *Re-layout* keeps it, *Draw* (a new graph) clears it. |
+| `embed=1` | Compact view for iframes: just the comment, badges and drawing, plus an "Open full size" link. Pair with `<iframe loading="lazy">` inside a `<details>` for click-to-load embeds (e.g. in Canvas). |
 | `labels=S,A,B,T` | Vertex labels in order; `labels=alpha` gives A, B, C, … |
 
 ## The page
