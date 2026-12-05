@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graph Viewer</title>
+<style>
+  :root {
+    --ink: #1f2328; --muted: #656d76; --line: #d0d7de; --bg: #f6f8fa; --card: #fff;
+    --accent: #2563eb; --sel: #f59e0b; --ok: #1b7f2a; --bad: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  .meta { color: var(--muted); font-size: .9rem; margin-top: .3rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .75rem; margin-top: .8rem; }
+  .bar { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .grow { flex: 1; }
+  button { font: inherit; font-size: .92rem; padding: .35rem .7rem; border: 1px solid #b6bec8; border-radius: 6px; background: #fff; cursor: pointer; color: var(--ink); }
+  button:hover { background: #eef2f6; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #1d4ed8; }
+  select, input[type=number], input[type=text], textarea { font: inherit; font-size: .92rem; padding: .3rem .45rem; border: 1px solid #b6bec8; border-radius: 6px; background: #fff; color: var(--ink); }
+  textarea { width: 100%; min-height: 3.2rem; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  label { font-size: .92rem; }
+  svg#graph { width: 100%; height: auto; display: block; touch-action: none; }
+  .node { cursor: grab; }
+  .node circle { fill: #fff; stroke: #333; stroke-width: 2; }
+  .node.hl circle { fill: #fff3d6; stroke: var(--sel); stroke-width: 3.5; }
+  .node text { font-size: 15px; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .edge { fill: none; stroke: #7a8694; stroke-width: 2; }
+  .edge.hl { stroke: var(--sel); stroke-width: 3.5; }
+  .wlabel { font-size: 12.5px; font-weight: 700; fill: #3b4752; paint-order: stroke; stroke: #fff; stroke-width: 4px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .badges { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .55rem; }
+  .badge { font-size: .8rem; padding: .14rem .55rem; border-radius: 999px; border: 1px solid var(--line); background: #f8fafc; color: var(--muted); }
+  .badge.on { background: #e9f3ec; border-color: #bcd9c4; color: var(--ok); font-weight: 600; }
+  .badge.warn { background: #fdf1ef; border-color: #ecc8c3; color: var(--bad); font-weight: 600; }
+  .hint { color: var(--muted); font-size: .85rem; margin: .4rem 0 0; }
+  .err { color: var(--bad); font-size: .88rem; margin: .4rem 0 0; }
+  .examples a { color: var(--accent); text-decoration: none; }
+  .examples a:hover { text-decoration: underline; }
+  .examples li { margin: .22rem 0; }
+  details.help summary { cursor: pointer; font-weight: 600; }
+  details.help code, .examples code { background: #f0f2f5; border-radius: 4px; padding: .05rem .3rem; font-size: .86em; }
+  details.help td, details.help th { padding: .22rem .5rem; border: 1px solid var(--line); font-size: .88rem; text-align: left; }
+  details.help table { border-collapse: collapse; margin: .5rem 0; }
+  #copied { color: var(--ok); font-size: .85rem; visibility: hidden; }
+  footer { color: var(--muted); font-size: .82rem; margin: 1rem 0 .4rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="pageTitle">Graph Viewer</h1>
+    <div class="meta" id="metaLine">Draw a graph from a URL.</div>
+  </header>
+
+  <section class="card">
+    <div class="bar">
+      <span class="badges" id="badges"></span>
+      <span class="grow"></span>
+      <label>Layout
+        <select id="layoutSel">
+          <option value="force">force</option>
+          <option value="circle">circle</option>
+          <option value="layer">layered</option>
+        </select>
+      </label>
+      <button id="relayoutBtn" title="Nudge the layout into a different arrangement">↻ Re-layout</button>
+    </div>
+    <svg id="graph" viewBox="0 0 600 520" role="img" aria-label="Graph"></svg>
+    <p class="hint">Drag vertices to tidy the picture. The URL always redraws the same graph.</p>
+  </section>
+
+  <section class="card">
+    <div class="bar">
+      <label>Vertices (N) <input type="number" id="nIn" min="1" max="40" style="width:4.2rem"></label>
+      <label><input type="checkbox" id="dirIn"> Directed</label>
+      <span class="grow"></span>
+      <button id="copyBtn">Copy link</button><span id="copied">copied ✓</span>
+      <button id="drawBtn" class="primary">Draw</button>
+    </div>
+    <p style="margin:.55rem 0 .25rem"><label for="eIn">Edge list — pairs <code>u-v</code>, directed <code>u&gt;v</code>, weighted triples <code>u-v-w</code> or <code>u-v:w</code>, separated by commas:</label></p>
+    <textarea id="eIn" spellcheck="false" placeholder="0-1, 1-2, 2-0, 2-3"></textarea>
+    <p class="err" id="errLine" hidden></p>
+  </section>
+
+  <section class="card examples">
+    <strong>Examples</strong>
+    <ul id="exList"></ul>
+    <details class="help">
+      <summary>URL format</summary>
+      <table>
+        <tr><th>Parameter</th><th>Meaning</th></tr>
+        <tr><td><code>e=0-1,1-2,2-0</code></td><td>Edge list. <code>u-v</code> is an edge; <code>u&gt;v</code> a directed edge. A third number is the weight: <code>0-1-7</code> or <code>0-1:7</code> (use <code>:</code> for negative or decimal weights, e.g. <code>0-1:-2.5</code>). Self-loops (<code>3-3</code>) are allowed. Separate edges with commas.</td></tr>
+        <tr><td><code>n=8</code></td><td>Vertex count (optional). Grown automatically to fit the edges; lets you show isolated vertices.</td></tr>
+        <tr><td><code>d=1</code></td><td>Directed graph. Also implied when any edge uses <code>&gt;</code>.</td></tr>
+        <tr><td><code>hl=0,2</code></td><td>Highlight vertices.</td></tr>
+        <tr><td><code>hle=0-1,1-2</code></td><td>Highlight edges (weights not needed here).</td></tr>
+        <tr><td><code>layout=force</code></td><td><code>force</code> (default), <code>circle</code>, or <code>layer</code> (left-to-right by longest path; needs a DAG).</td></tr>
+        <tr><td><code>seed=3</code></td><td>Any text; varies the force layout.</td></tr>
+        <tr><td><code>title=My%20graph</code></td><td>Caption shown under the page title.</td></tr>
+        <tr><td><code>labels=S,A,B,T</code></td><td>Vertex labels in order (default 0, 1, 2, …; <code>labels=alpha</code> gives A, B, C, …).</td></tr>
+      </table>
+      <p class="hint">The badges above the drawing are computed from the graph itself: connectivity, cycles, tree/forest/DAG, bipartiteness, strong connectivity.</p>
+    </details>
+  </section>
+
+  <footer>Graph Viewer · COMP 220 · College of Marin · companion to the
+    <a href="https://professor-jeff.github.io/scc-explorer/">SCC Explorer</a> and
+    <a href="https://professor-jeff.github.io/ks-dojo/">KS Dojo</a></footer>
+</div>
+
+<script>
+'use strict';
+/* ================= seeded randomness (house standard: cyrb53 + mulberry32) ================= */
+function hashStr(str) {
+  var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (var i = 0; i < str.length; i++) {
+    var ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 ^ h1) >>> 0;
+}
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ================= parsing ================= */
+var MAXN = 40;
+var EDGE_RE = /^(\d+)\s*([->])\s*(\d+)(?:\s*[:>-]\s*(-?\d+(?:\.\d+)?))?$/;
+
+function parseEdges(str) {
+  var edges = [], bad = [], anyDir = false, anyW = false;
+  String(str || '').split(/[,;\n]+/).forEach(function (tok) {
+    tok = tok.trim(); if (!tok) return;
+    var m = EDGE_RE.exec(tok);
+    if (!m) { bad.push(tok); return; }
+    var u = +m[1], v = +m[3], w = m[4] === undefined ? null : +m[4];
+    if (u >= MAXN || v >= MAXN) { bad.push(tok); return; }
+    if (m[2] === '>') anyDir = true;
+    if (w !== null) anyW = true;
+    edges.push([u, v, w]);
+  });
+  return { edges: edges, bad: bad, anyDir: anyDir, anyW: anyW };
+}
+
+function buildGraph(q) {
+  var p = parseEdges(q.e);
+  var directed = p.anyDir || /^(1|true|yes)$/i.test(q.d || '');
+  // dedupe: directed by (u,v); undirected by unordered pair; later weight wins
+  var seen = {}, list = [];
+  p.edges.forEach(function (e) {
+    var k = directed ? e[0] + '>' + e[1] : Math.min(e[0], e[1]) + '-' + Math.max(e[0], e[1]);
+    if (seen[k] !== undefined) { list[seen[k]] = e; } else { seen[k] = list.length; list.push(e); }
+  });
+  var n = 0;
+  list.forEach(function (e) { n = Math.max(n, e[0] + 1, e[1] + 1); });
+  n = Math.max(n, Math.min(MAXN, parseInt(q.n, 10) || 0));
+  n = Math.max(n, 1);
+  var labels = null;
+  if (q.labels === 'alpha') { labels = []; for (var i = 0; i < n; i++) labels.push(String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : '')); }
+  else if (q.labels) { labels = q.labels.split(','); }
+  var hl = {}; (q.hl || '').split(',').forEach(function (s) { if (/^\d+$/.test(s.trim())) hl[+s] = true; });
+  var hle = {}; (q.hle || '').split(/[,;\n]+/).forEach(function (tok) {
+    var m = EDGE_RE.exec(tok.trim()); if (!m) return;
+    hle[directed ? m[1] + '>' + m[3] : Math.min(+m[1], +m[3]) + '-' + Math.max(+m[1], +m[3])] = true;
+  });
+  return { n: n, edges: list, directed: directed, weighted: p.anyW, bad: p.bad,
+           labels: labels, hl: hl, hle: hle, title: q.title || '',
+           layout: /^(circle|layer|force)$/.test(q.layout || '') ? q.layout : 'force',
+           seed: q.seed || '' };
+}
+
+/* ================= graph facts ================= */
+function analyze(G) {
+  var n = G.n, und = Array.from({ length: n }, function () { return []; });
+  var out = Array.from({ length: n }, function () { return []; });
+  var inn = Array.from({ length: n }, function () { return []; });
+  var selfLoop = false;
+  G.edges.forEach(function (e) {
+    if (e[0] === e[1]) { selfLoop = true; return; }
+    und[e[0]].push(e[1]); und[e[1]].push(e[0]);
+    out[e[0]].push(e[1]); inn[e[1]].push(e[0]);
+  });
+  // components of the underlying undirected graph
+  var comp = new Array(n).fill(-1), nc = 0;
+  for (var s = 0; s < n; s++) if (comp[s] < 0) {
+    var st = [s]; comp[s] = nc;
+    while (st.length) { var u = st.pop(); und[u].forEach(function (v) { if (comp[v] < 0) { comp[v] = nc; st.push(v); } }); }
+    nc++;
+  }
+  var m = G.edges.filter(function (e) { return e[0] !== e[1]; }).length;
+  var acyclicU = !selfLoop && m === n - nc;           // undirected: forest test
+  var acyclicD = null;
+  if (G.directed) {                                    // directed: Kahn's algorithm
+    var deg = new Array(n).fill(0); G.edges.forEach(function (e) { if (e[0] !== e[1]) deg[e[1]]++; });
+    var qd = []; for (var i = 0; i < n; i++) if (!deg[i]) qd.push(i);
+    var done = 0;
+    while (qd.length) { var u2 = qd.pop(); done++; out[u2].forEach(function (v) { if (--deg[v] === 0) qd.push(v); }); }
+    acyclicD = !selfLoop && done === n;
+  }
+  // bipartite (underlying undirected; a self-loop breaks it)
+  var color = new Array(n).fill(-1), bip = !selfLoop;
+  for (var s2 = 0; s2 < n && bip; s2++) if (color[s2] < 0) {
+    var st2 = [s2]; color[s2] = 0;
+    while (st2.length && bip) {
+      var u3 = st2.pop();
+      for (var k = 0; k < und[u3].length; k++) {
+        var v3 = und[u3][k];
+        if (color[v3] < 0) { color[v3] = 1 - color[u3]; st2.push(v3); }
+        else if (color[v3] === color[u3]) { bip = false; break; }
+      }
+    }
+  }
+  // strong connectivity: forward and reverse reach from vertex 0
+  var strong = null;
+  if (G.directed && n > 0) {
+    var reach = function (adj) {
+      var vis = new Array(n).fill(false), st3 = [0], c = 0; vis[0] = true;
+      while (st3.length) { var u4 = st3.pop(); c++; adj[u4].forEach(function (v4) { if (!vis[v4]) { vis[v4] = true; st3.push(v4); } }); }
+      return c;
+    };
+    strong = reach(out) === n && reach(inn) === n;
+  }
+  return { comps: nc, connected: nc === 1, acyclicU: acyclicU, acyclicD: acyclicD,
+           bipartite: bip, strong: strong, selfLoop: selfLoop, m: G.edges.length };
+}
+
+/* ================= layouts ================= */
+var W = 600, H = 520, R = 21;
+function layoutCircle(n) {
+  var P = [];
+  for (var i = 0; i < n; i++) {
+    var a = 2 * Math.PI * i / n - Math.PI / 2;
+    P.push({ x: W / 2 + Math.min(240, 150 + 4 * n) * Math.cos(a), y: H / 2 + Math.min(215, 140 + 3 * n) * Math.sin(a) });
+  }
+  return P;
+}
+function layoutForce(n, edges, rnd) {
+  var P = [];
+  for (var i = 0; i < n; i++) { var a = 2 * Math.PI * i / n + rnd() * .3; P.push({ x: W / 2 + 180 * Math.cos(a), y: H / 2 + 170 * Math.sin(a) }); }
+  var kk = Math.sqrt(W * H / Math.max(1, n)) * .62, temp = 60;
+  for (var it = 0; it < 400; it++) {
+    var F = P.map(function () { return { x: 0, y: 0 }; });
+    for (var u = 0; u < n; u++) for (var v = u + 1; v < n; v++) {
+      var dx = P[u].x - P[v].x, dy = P[u].y - P[v].y, d = Math.max(1, Math.hypot(dx, dy)), f = kk * kk / d;
+      F[u].x += dx / d * f; F[u].y += dy / d * f; F[v].x -= dx / d * f; F[v].y -= dy / d * f;
+    }
+    edges.forEach(function (e) {
+      if (e[0] === e[1]) return;
+      var u = e[0], v = e[1], dx = P[u].x - P[v].x, dy = P[u].y - P[v].y, d = Math.max(1, Math.hypot(dx, dy)), f = d * d / kk;
+      F[u].x -= dx / d * f; F[u].y -= dy / d * f; F[v].x += dx / d * f; F[v].y += dy / d * f;
+    });
+    for (var w = 0; w < n; w++) {
+      F[w].x += (W / 2 - P[w].x) * .02 * kk / 10; F[w].y += (H / 2 - P[w].y) * .02 * kk / 10;
+      var dl = Math.max(1e-6, Math.hypot(F[w].x, F[w].y)), mm = Math.min(dl, temp);
+      P[w].x += F[w].x / dl * mm; P[w].y += F[w].y / dl * mm;
+    }
+    temp = Math.max(1.5, temp * .985);
+  }
+  return fit(P);
+}
+function layoutLayer(n, edges) {           // longest-path levels, left to right (DAG only)
+  var out = Array.from({ length: n }, function () { return []; });
+  var deg = new Array(n).fill(0);
+  edges.forEach(function (e) { if (e[0] !== e[1]) { out[e[0]].push(e[1]); deg[e[1]]++; } });
+  var lvl = new Array(n).fill(0), q = [], done = 0;
+  for (var i = 0; i < n; i++) if (!deg[i]) q.push(i);
+  while (q.length) {
+    var u = q.shift(); done++;
+    out[u].forEach(function (v) { lvl[v] = Math.max(lvl[v], lvl[u] + 1); if (--deg[v] === 0) q.push(v); });
+  }
+  if (done !== n) return null;             // cycle: caller falls back to force
+  var cols = {};
+  for (var v2 = 0; v2 < n; v2++) { (cols[lvl[v2]] = cols[lvl[v2]] || []).push(v2); }
+  var nk = Object.keys(cols).length, P = new Array(n);
+  Object.keys(cols).sort(function (a, b) { return a - b; }).forEach(function (c, ci) {
+    var col = cols[c], x = nk === 1 ? W / 2 : 50 + ci * (W - 100) / (nk - 1);
+    col.forEach(function (v3, ri) { P[v3] = { x: x, y: col.length === 1 ? H / 2 : 50 + ri * (H - 100) / (col.length - 1) }; });
+  });
+  return P;
+}
+function fit(P) {
+  var xs = P.map(function (p) { return p.x; }), ys = P.map(function (p) { return p.y; });
+  var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+  var M = 40, sx = (W - 2 * M) / Math.max(1, x1 - x0), sy = (H - 2 * M) / Math.max(1, y1 - y0);
+  sx = Math.min(sx, sy * 1.6); sy = Math.min(sy, sx * 1.6);
+  return P.map(function (p) { return { x: M + (p.x - x0) * sx + ((W - 2 * M) - (x1 - x0) * sx) / 2, y: M + (p.y - y0) * sy + ((y1 - y0) ? (H - 2 * M) - (y1 - y0) * sy : (H - 2 * M)) / 2 }; });
+}
+
+/* ================= rendering ================= */
+var svg = document.getElementById('graph'), NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) {
+  var e = document.createElementNS(NS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function render(G) {
+  svg.innerHTML = '';
+  var defs = el('defs', {}, svg);
+  [['arr', '#7a8694'], ['arrHl', '#f59e0b']].forEach(function (a) {
+    var mk = el('marker', { id: a[0], viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+    el('path', { d: 'M0,0 L10,5 L0,10 z', fill: a[1] }, mk);
+  });
+  var eg = el('g', {}, svg), lg = el('g', {}, svg);
+  var pair = {}; G.edges.forEach(function (e) { pair[e[0] + '>' + e[1]] = true; });
+  G.edges.forEach(function (e) {
+    var u = e[0], v = e[1], w = e[2];
+    var hlKey = G.directed ? u + '>' + v : Math.min(u, v) + '-' + Math.max(u, v);
+    var hl = G.hle[hlKey], cls = 'edge' + (hl ? ' hl' : '');
+    if (u === v) {                                   // self-loop above the node
+      var p = G.pos[u];
+      var d = 'M' + (p.x - 10) + ',' + (p.y - R + 3) + ' C' + (p.x - 30) + ',' + (p.y - R - 34) + ' ' + (p.x + 30) + ',' + (p.y - R - 34) + ' ' + (p.x + 10) + ',' + (p.y - R + 3);
+      var path = el('path', { class: cls, d: d }, eg);
+      if (G.directed) path.setAttribute('marker-end', hl ? 'url(#arrHl)' : 'url(#arr)');
+      if (w !== null && w !== undefined) el('text', { class: 'wlabel', x: p.x, y: p.y - R - 30 }, lg).textContent = w;
+      return;
+    }
+    var s = G.pos[u], t0 = G.pos[v];
+    var dx = t0.x - s.x, dy = t0.y - s.y, len = Math.max(1, Math.hypot(dx, dy));
+    var st = { x: s.x + dx / len * R, y: s.y + dy / len * R };
+    var en = { x: t0.x - dx / len * (G.directed ? R + 2 : R), y: t0.y - dy / len * (G.directed ? R + 2 : R) };
+    var bend = G.directed && pair[v + '>' + u] && u !== v;   // reciprocal arcs curve apart
+    var mx = (st.x + en.x) / 2 - dy / len * 22, my = (st.y + en.y) / 2 + dx / len * 22;
+    var path2 = el('path', { class: cls, d: bend ? 'M' + st.x + ',' + st.y + ' Q' + mx + ',' + my + ' ' + en.x + ',' + en.y
+                                                 : 'M' + st.x + ',' + st.y + ' L' + en.x + ',' + en.y }, eg);
+    if (G.directed) path2.setAttribute('marker-end', hl ? 'url(#arrHl)' : 'url(#arr)');
+    if (w !== null && w !== undefined) {
+      var lx = bend ? (st.x + en.x) / 4 + mx / 2 : (st.x + en.x) / 2;
+      var ly = bend ? (st.y + en.y) / 4 + my / 2 : (st.y + en.y) / 2;
+      if (!bend) { lx -= dy / len * 11; ly += dx / len * 11; }
+      el('text', { class: 'wlabel', x: lx, y: ly }, lg).textContent = w;
+    }
+  });
+  for (var v4 = 0; v4 < G.n; v4++) {
+    var p2 = G.pos[v4];
+    var g = el('g', { class: 'node' + (G.hl[v4] ? ' hl' : ''), transform: 'translate(' + p2.x + ',' + p2.y + ')', 'data-v': v4 }, svg);
+    el('circle', { r: R }, g);
+    el('text', {}, g).textContent = G.labels ? (G.labels[v4] !== undefined ? G.labels[v4] : v4) : v4;
+  }
+  var kind = (G.directed ? 'Directed' : 'Undirected') + (G.weighted ? ' weighted' : '') + ' graph';
+  svg.setAttribute('aria-label', kind + ' with ' + G.n + ' vertices and edges: ' +
+    G.edges.map(function (e) { return e[0] + (G.directed ? ' to ' : ' and ') + e[1] + (e[2] != null ? ' weight ' + e[2] : ''); }).join(', '));
+}
+
+/* ================= badges + meta ================= */
+function badge(txt, cls) { return '<span class="badge ' + (cls || '') + '">' + txt + '</span>'; }
+function renderInfo(G, A) {
+  var b = [];
+  b.push(badge(G.directed ? 'Directed (digraph)' : 'Undirected', 'on'));
+  if (G.weighted) b.push(badge('Edge-weighted', 'on'));
+  b.push(badge(A.connected ? 'Connected' : A.comps + ' components', A.connected ? 'on' : ''));
+  if (G.directed) {
+    if (A.acyclicD) b.push(badge('Acyclic → DAG', 'on')); else b.push(badge('Has a directed cycle'));
+    if (A.strong !== null) b.push(badge(A.strong ? 'Strongly connected' : 'Not strongly connected', A.strong ? 'on' : ''));
+  } else {
+    if (A.acyclicU && A.connected && G.n > 0) b.push(badge('Tree (acyclic + connected)', 'on'));
+    else if (A.acyclicU) b.push(badge('Forest (acyclic)', 'on'));
+    else b.push(badge('Has a cycle'));
+  }
+  if (A.bipartite) b.push(badge('Bipartite', 'on'));
+  if (A.selfLoop) b.push(badge('Self-loop', 'warn'));
+  document.getElementById('badges').innerHTML = b.join('');
+  var meta = (G.directed ? 'Directed' : 'Undirected') + (G.weighted ? ', edge-weighted' : '') +
+             ' · ' + G.n + ' ' + (G.n === 1 ? 'vertex' : 'vertices') + ' · ' + A.m + ' ' + (A.m === 1 ? 'edge' : 'edges');
+  document.getElementById('metaLine').textContent = G.title ? G.title + ' — ' + meta : meta;
+  document.title = (G.title ? G.title + ' · ' : '') + 'Graph Viewer';
+}
+
+/* ================= wiring ================= */
+function readQuery() {
+  var q = {}, sp = new URLSearchParams(location.search);
+  sp.forEach(function (v, k) { q[k] = v; });
+  return q;
+}
+function edgeText(G) {
+  return G.edges.map(function (e) {
+    var sep = G.directed ? '>' : '-';
+    return e[0] + sep + e[1] + (e[2] != null ? ':' + e[2] : '');
+  }).join(', ');
+}
+function makeQuery(G) {
+  var sp = new URLSearchParams();
+  sp.set('e', G.edges.map(function (e) { return e[0] + (G.directed ? '>' : '-') + e[1] + (e[2] != null ? ':' + e[2] : ''); }).join(','));
+  sp.set('n', G.n);
+  if (G.layout !== 'force') sp.set('layout', G.layout);
+  if (G.seed) sp.set('seed', G.seed);
+  if (G.title) sp.set('title', G.title);
+  if (Object.keys(G.hl).length) sp.set('hl', Object.keys(G.hl).join(','));
+  if (Object.keys(G.hle).length) sp.set('hle', Object.keys(G.hle).join(','));
+  return sp.toString();
+}
+
+var G = null;
+function draw(q, push) {
+  G = buildGraph(q);
+  var rnd = mulberry32(hashStr('gv|' + (q.e || '') + '|' + G.n + '|' + G.seed));
+  var P = null, note = '';
+  if (G.layout === 'circle') P = layoutCircle(G.n);
+  else if (G.layout === 'layer') {
+    P = G.directed ? layoutLayer(G.n, G.edges) : null;
+    if (!P) { note = 'Layered layout needs a DAG — fell back to force.'; }
+  }
+  if (!P) P = layoutForce(G.n, G.edges, rnd);
+  G.pos = P;
+  render(G);
+  renderInfo(G, analyze(G));
+  var err = document.getElementById('errLine');
+  var msgs = [];
+  if (G.bad.length) msgs.push('Skipped ' + G.bad.length + ' unreadable edge token' + (G.bad.length > 1 ? 's' : '') + ': ' + G.bad.slice(0, 6).join(' · '));
+  if (note) msgs.push(note);
+  err.hidden = !msgs.length; err.textContent = msgs.join('  —  ');
+  // sync the builder controls
+  document.getElementById('eIn').value = edgeText(G);
+  document.getElementById('nIn').value = G.n;
+  document.getElementById('dirIn').checked = G.directed;
+  document.getElementById('layoutSel').value = G.layout;
+  if (push) history.replaceState(null, '', location.pathname + '?' + makeQuery(G));
+}
+
+function fromControls() {
+  var q = readQuery();                       // keep hl / hle / title / labels from the URL
+  q.e = document.getElementById('eIn').value;
+  q.n = document.getElementById('nIn').value;
+  q.d = document.getElementById('dirIn').checked ? '1' : '';
+  q.layout = document.getElementById('layoutSel').value;
+  draw(q, true);
+}
+document.getElementById('drawBtn').addEventListener('click', fromControls);
+document.getElementById('layoutSel').addEventListener('change', fromControls);
+document.getElementById('relayoutBtn').addEventListener('click', function () {
+  var q = readQuery();
+  q.seed = String((parseInt(q.seed, 10) || 0) + 1);
+  q.e = document.getElementById('eIn').value;
+  q.n = document.getElementById('nIn').value;
+  q.d = document.getElementById('dirIn').checked ? '1' : '';
+  q.layout = document.getElementById('layoutSel').value;
+  draw(q, true);
+});
+document.getElementById('copyBtn').addEventListener('click', function () {
+  navigator.clipboard.writeText(location.href).then(function () {
+    var c = document.getElementById('copied');
+    c.style.visibility = 'visible';
+    setTimeout(function () { c.style.visibility = 'hidden'; }, 1400);
+  });
+});
+document.getElementById('eIn').addEventListener('keydown', function (ev) {
+  if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); fromControls(); }
+});
+
+/* drag to reposition */
+var drag = null;
+function svgPt(ev) { var pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); }
+svg.addEventListener('pointerdown', function (ev) {
+  var nEl = ev.target.closest('.node'); if (!nEl) return;
+  var v = +nEl.getAttribute('data-v'), p = svgPt(ev);
+  drag = { v: v, ox: G.pos[v].x - p.x, oy: G.pos[v].y - p.y };
+  svg.setPointerCapture(ev.pointerId);
+});
+svg.addEventListener('pointermove', function (ev) {
+  if (!drag) return;
+  var p = svgPt(ev);
+  G.pos[drag.v] = { x: Math.max(R, Math.min(W - R, p.x + drag.ox)), y: Math.max(R, Math.min(H - R, p.y + drag.oy)) };
+  render(G);
+});
+svg.addEventListener('pointerup', function () { drag = null; });
+
+/* examples */
+var EXAMPLES = [
+  ['Undirected graph (with a cycle)', 'e=0-1,1-2,2-0,2-3,3-4&n=6&title=Undirected%20Graph'],
+  ['Tree', 'e=0-1,0-2,1-3,1-4,2-5,2-6&title=Tree'],
+  ['Forest (two trees)', 'e=0-1,0-2,3-4,3-5&title=Forest'],
+  ['Digraph with a cycle', 'e=0%3E1,1%3E2,2%3E0,2%3E3,3%3E4,4%3E2&title=DiGraph'],
+  ['DAG, layered left to right', 'e=0%3E1,0%3E2,1%3E3,2%3E3,3%3E4,2%3E4&layout=layer&title=DAG'],
+  ['Edge-weighted graph (MST material)', 'e=0-1:4,0-2:3,1-2:1,1-3:2,2-3:4,3-4:2,2-4:5&title=Edge-weighted%20Graph'],
+  ['Bipartite graph', 'e=0-3,0-4,1-3,1-5,2-4,2-5&layout=circle&title=Bipartite%20Graph'],
+  ['Strongly connected digraph', 'e=0%3E1,1%3E2,2%3E3,3%3E0,1%3E3&title=Strongly%20Connected'],
+  ['Highlighted path 0 → 3', 'e=0%3E1,1%3E2,2%3E3,0%3E2,1%3E3&hl=0,1,2,3&hle=0%3E1,1%3E2,2%3E3&title=A%20Directed%20Path'],
+  ['Self-loop and reciprocal edges', 'e=0%3E0,0%3E1,1%3E0,1%3E2&title=Loops']
+];
+document.getElementById('exList').innerHTML = EXAMPLES.map(function (x) {
+  return '<li><a href="?' + x[1] + '">' + x[0] + '</a> <code>?' + x[1].replace(/&.*$/, '') + '…</code></li>';
+}).join('');
+
+/* boot */
+var q0 = readQuery();
+if (!q0.e) q0 = { e: '0-1,1-2,2-0,2-3,3-4', n: '6' };   // friendly default
+draw(q0, false);
+</script>
+</body>
+</html>
